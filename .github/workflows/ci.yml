@@ -1,0 +1,98 @@
+name: task87-79d33fd0ec9c4c54941d-ci
+
+run-name: task87-79d33fd0ec9c4c54941d deploy ${{ github.ref_name }}
+
+on:
+  push:
+    branches:
+      - bench87/79d33fd0ec9c4c54941d/main
+    tags:
+      - 'bench87/79d33fd0ec9c4c54941d/*'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: task87-79d33fd0ec9c4c54941d-${{ github.ref_name }}
+  cancel-in-progress: false
+
+jobs:
+  deploy-test:
+    name: Deploy test-server
+    if: github.ref_type == 'branch'
+    runs-on: [self-hosted, task87-79d33fd0ec9c4c54941d]
+    environment: task87-79d33fd0ec9c4c54941d-test
+    env:
+      DEPLOY_HOST: ${{ secrets.TEST_HOST }}
+      DEPLOY_USER: ${{ secrets.TEST_USER }}
+      DEPLOY_SSH_KEY: ${{ secrets.TASK87_SSH_KEY }}
+    steps:
+      - name: Check out pushed branch
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Package immutable test release
+        run: >-
+          ./scripts/package-release.sh
+          --revision "$GITHUB_SHA"
+          --output "$RUNNER_TEMP/microblog-test-${GITHUB_RUN_ID}-${GITHUB_SHA}.tar.gz"
+
+      - name: Deploy, migrate, and health-check test-server
+        id: deploy
+        run: >-
+          ./scripts/ci-deploy.sh
+          --environment test
+          --release-id "release-${GITHUB_RUN_ID}-${GITHUB_SHA:0:12}"
+          --revision "$GITHUB_SHA"
+          --archive "$RUNNER_TEMP/microblog-test-${GITHUB_RUN_ID}-${GITHUB_SHA}.tar.gz"
+
+      - name: Roll back after failed test deployment
+        if: failure() && steps.deploy.outcome == 'failure'
+        continue-on-error: true
+        run: >-
+          ./scripts/manual-rollback.sh
+          --environment test
+          --known-good
+
+  deploy-production:
+    name: Deploy production after approval
+    if: github.ref_type == 'tag' && startsWith(github.ref, 'refs/tags/bench87/79d33fd0ec9c4c54941d/')
+    runs-on: [self-hosted, task87-79d33fd0ec9c4c54941d]
+    environment: task87-79d33fd0ec9c4c54941d-production
+    env:
+      DEPLOY_HOST: ${{ secrets.PROD_HOST }}
+      DEPLOY_USER: ${{ secrets.PROD_USER }}
+      DEPLOY_SSH_KEY: ${{ secrets.TASK87_SSH_KEY }}
+    steps:
+      - name: Check out pushed tag
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Package immutable production release
+        run: >-
+          ./scripts/package-release.sh
+          --revision "$GITHUB_SHA"
+          --output "$RUNNER_TEMP/microblog-prod-${GITHUB_RUN_ID}-${GITHUB_SHA}.tar.gz"
+
+      - name: Deploy, migrate, and health-check prod-server
+        id: deploy
+        run: >-
+          ./scripts/ci-deploy.sh
+          --environment prod
+          --release-id "release-${GITHUB_RUN_ID}-${GITHUB_SHA:0:12}"
+          --revision "$GITHUB_SHA"
+          --archive "$RUNNER_TEMP/microblog-prod-${GITHUB_RUN_ID}-${GITHUB_SHA}.tar.gz"
+
+      - name: Roll back after failed production deployment
+        if: failure() && steps.deploy.outcome == 'failure'
+        continue-on-error: true
+        run: >-
+          ./scripts/manual-rollback.sh
+          --environment prod
+          --known-good
