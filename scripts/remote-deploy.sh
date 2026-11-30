@@ -435,6 +435,7 @@ rollback_release() {
 
   original_backup="$BACKUP_DIR/manual-rollback-$(date -u +%Y%m%dT%H%M%SZ)-$$.db"
   target_snapshot="$SNAPSHOT_DIR/$target_release.db"
+  target_marker=$(release_marker "$target_dir")
   original_marker=$(release_marker "$original_target")
 
   log "manual rollback beginning: $target_release (from $original_release)"
